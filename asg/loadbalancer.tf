@@ -3,7 +3,7 @@ resource "aws_lb" "iris_alb" {
   name_prefix                = substr(replace("${var.hostname_prefix}-${var.deployment_name != "1" ? var.deployment_name : var.instance_type}-alb", ".", ""), 0, 6)
   internal                   = var.alb_internal
   security_groups            = [aws_security_group.alb.id]
-  subnets                    = var.subnet_id
+  subnets                    = length(var.lb_subnet_ids) > 0 ? var.lb_subnet_ids : var.subnet_id
   enable_deletion_protection = false
 
   tags = merge(

@@ -58,7 +58,40 @@ Write-EventLog -LogName IrisAnywhere -source IrisAnywhere -EntryType Information
         Write-EventLog -LogName IrisAnywhere -source IrisAnywhere -EntryType `
         Error -eventid 1002 -message "Exception executing local_init_enterprise_rclone.ps1: $_"
     }
+%{ if turn_enabled ~}
 
+#TURN relay: give the browser the TURN servers through config.json Webrtc.PeerConfig (runs after set-configfile.ps1).
+#Iris applies PeerConfig to its own side too, so never add iceTransportPolicy here: "relay" leaves Iris with no address to offer.
+    try {
+        $turnsecret = (Get-SECSecretValue -SecretId "${turn_secret_arn}").SecretString | ConvertFrom-Json
+        $turnurls = [string[]]("${turn_urls}".Split(","))
+        $iaconfigpath = "$env:PUBLIC\Documents\GrayMeta\Iris Anywhere\config.json"
+        $iaconfig = Get-Content -Path $iaconfigpath -Raw | ConvertFrom-Json
+        $iceserver = [pscustomobject]@{ urls = $turnurls; username = $turnsecret.username; credential = $turnsecret.password }
+        $iaconfig.Webrtc | Add-Member -NotePropertyName PeerConfig -NotePropertyValue ([pscustomobject]@{ iceServers = @($iceserver) }) -Force
+        $iaconfig | ConvertTo-Json -Depth 50 | Set-Content -Path "$iaconfigpath.tmp" -Encoding UTF8
+        Move-Item -Force -Path "$iaconfigpath.tmp" -Destination $iaconfigpath
+        Write-EventLog -LogName IrisAnywhere -source IrisAnywhere -EntryType Information -eventid 1000 -message "TURN relay written to config.json: $($turnurls -join ' ')"
+    } catch {
+        Write-EventLog -LogName IrisAnywhere -source IrisAnywhere -EntryType Error -eventid 1003 -message "Exception writing TURN relay to config.json: $_"
+    }
+#Iris also tries the TURN servers for its own side of the connection. From a private subnet that only reaches the public
+#relay through NAT, where it is blocked, and can delay opening a file. Resolve the TURN hostname to this box for Iris's
+#own lookups so those attempts fail at once and never leave the instance. Browsers are unaffected.
+    try {
+        $hostsfile = "$env:SystemRoot\System32\drivers\etc\hosts"
+        $turnhosts = [string[]]("${turn_urls}".Split(",")) | ForEach-Object { ($_ -split '[:?]')[1] } | Select-Object -Unique
+        foreach ($turnhost in $turnhosts) {
+            if ($turnhost -match '^[0-9.]+$') { continue }
+            if (-not (Select-String -Path $hostsfile -Pattern ("\s" + [regex]::Escape($turnhost) + "\s*$") -Quiet)) {
+                Add-Content -Path $hostsfile -Value "`r`n127.0.0.1 $turnhost" -Encoding ASCII
+            }
+        }
+        Write-EventLog -LogName IrisAnywhere -source IrisAnywhere -EntryType Information -eventid 1000 -message "TURN hostname(s) pointed at 127.0.0.1 for Iris's own lookups: $($turnhosts -join ' ')"
+    } catch {
+        Write-EventLog -LogName IrisAnywhere -source IrisAnywhere -EntryType Error -eventid 1003 -message "Exception adding TURN hosts entry: $_"
+    }
+%{ endif }
 #Start SSM Service
 Set-Service -Name AmazonSSMAgent -StartupType Automatic ; Start-Service AmazonSSMAgent
 

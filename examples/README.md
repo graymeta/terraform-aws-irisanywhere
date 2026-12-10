@@ -10,6 +10,7 @@ Available examples:
 * [admin-ha/main.tf](admin-ha/main.tf) deploys Iris Admin with enterprise HA enabled.
 * [anywhere-alb/main.tf](anywhere-alb/main.tf) deploys Iris Anywhere behind an AWS ALB.
 * [anywhere-haproxy/main.tf](anywhere-haproxy/main.tf) deploys Iris Anywhere behind HAProxy.
+* [anywhere-private-turn/main.tf](anywhere-private-turn/main.tf) deploys Iris Anywhere in private subnets, with WebRTC media through a coturn TURN relay on Fargate.
 
 How to use them:
 

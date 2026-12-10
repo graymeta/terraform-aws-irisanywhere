@@ -42,6 +42,11 @@ resource "null_resource" "assert_input_contract" {
     }
 
     precondition {
+      condition     = !var.turn_enabled || (length(var.turn_urls) > 0 && var.turn_secret_arn != "" && var.turn_security_group_id != "")
+      error_message = "turn_enabled = true needs turn_urls, turn_secret_arn and turn_security_group_id (outputs of the turn module)."
+    }
+
+    precondition {
       condition     = trimspace(var.key_name) != ""
       error_message = "key_name is required and cannot be empty. An EC2 key-pair must be created in the target region and the name of that key pair must be provided."
     }

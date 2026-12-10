@@ -154,6 +154,14 @@ Core inputs:
 * `deregistration_delay` optional, default `0`. Load balancer deregistration delay in seconds.
 * `otlp_enabled` optional, default `false`. Enables OTLP integration.
 * `otlp_exporter_destination` optional, default `""`. OTLP destination for metrics and logs. Required when `otlp_enabled = true`.
+* `lb_subnet_ids` optional, default `[]`. Subnets for the ALB. Set to public subnets when `subnet_id` holds private subnets. Empty uses `subnet_id`.
+
+Private subnets with a TURN relay (see the [turn module](../turn/README.md)):
+
+* `turn_enabled` optional, default `false`. Writes the TURN servers to `config.json` `Webrtc.PeerConfig` at boot, points the TURN hostname at 127.0.0.1 in the instance's hosts file (Iris's own TURN attempts would only hit NAT), and accepts WebRTC UDP 53000-53400 only from the relay. Private subnets also need an S3 gateway endpoint on their route tables, or every S3 read goes through NAT.
+* `turn_urls` optional, default `[]`. TURN URLs. Use the turn module's `ice_urls` output. Required when `turn_enabled = true`.
+* `turn_secret_arn` optional, default `""`. Secret with the TURN username and password. Use the turn module's `credentials_secret_arn`. Required when `turn_enabled = true`.
+* `turn_security_group_id` optional, default `""`. Security group of the relay. Use the turn module's `security_group_id`. Required when `turn_enabled = true`.
 
 HAProxy-specific inputs:
 

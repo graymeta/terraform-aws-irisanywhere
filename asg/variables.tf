@@ -380,3 +380,33 @@ variable "otlp_exporter_destination" {
   description = "(Optional) Provides customer ability to specify an OTLP destination for IA logs/metrics"
   default     = ""
 }
+
+variable "lb_subnet_ids" {
+  type        = list(string)
+  description = "(Optional) Subnets for the application load balancer. Set to public subnets when subnet_id holds private subnets for the Iris Anywhere instances. Empty uses subnet_id."
+  default     = []
+}
+
+variable "turn_enabled" {
+  type        = bool
+  description = "(Optional) Send WebRTC media through a TURN relay (see the turn module) so instances can run in private subnets. Requires turn_urls, turn_secret_arn and turn_security_group_id."
+  default     = false
+}
+
+variable "turn_urls" {
+  type        = list(string)
+  description = "(Optional) TURN URLs written to config.json Webrtc.PeerConfig at boot. Use the turn module's ice_urls output."
+  default     = []
+}
+
+variable "turn_secret_arn" {
+  type        = string
+  description = "(Optional) Secrets Manager secret with the TURN username and password. Use the turn module's credentials_secret_arn output."
+  default     = ""
+}
+
+variable "turn_security_group_id" {
+  type        = string
+  description = "(Optional) Security group of the TURN relay. With turn_enabled, Iris accepts WebRTC UDP 53000-53400 only from this group instead of access_cidr."
+  default     = ""
+}

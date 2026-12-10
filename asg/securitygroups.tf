@@ -121,6 +121,7 @@ resource "aws_security_group_rule" "iris_443" {
 }
 
 resource "aws_security_group_rule" "iris_udp" {
+  count             = var.turn_enabled ? 0 : 1
   security_group_id = aws_security_group.iris.id
   description       = "iris_udp"
   type              = "ingress"
@@ -128,4 +129,21 @@ resource "aws_security_group_rule" "iris_udp" {
   to_port           = 53400
   protocol          = "udp"
   cidr_blocks       = var.access_cidr
+}
+
+moved {
+  from = aws_security_group_rule.iris_udp
+  to   = aws_security_group_rule.iris_udp[0]
+}
+
+# With a TURN relay, WebRTC media reaches Iris only from the relay, never straight from clients.
+resource "aws_security_group_rule" "iris_udp_turn" {
+  count                    = var.turn_enabled ? 1 : 0
+  security_group_id        = aws_security_group.iris.id
+  description              = "iris_udp from TURN relay"
+  type                     = "ingress"
+  from_port                = 53000
+  to_port                  = 53400
+  protocol                 = "udp"
+  source_security_group_id = var.turn_security_group_id
 }

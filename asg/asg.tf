@@ -93,6 +93,9 @@ resource "aws_launch_template" "iris" {
     otlp_enabled             = var.otlp_enabled
     otlp_exporter_destination = var.otlp_exporter_destination
     wasabi                   = var.wasabi
+    turn_enabled             = var.turn_enabled
+    turn_secret_arn          = var.turn_secret_arn
+    turn_urls                = join(",", var.turn_urls)
   }), var.user_init, "\n", "Restart-Computer -Force", "\n", "</powershell>"]))
 
   update_default_version               = var.update_asg_lt
