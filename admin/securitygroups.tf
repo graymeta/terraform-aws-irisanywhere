@@ -12,6 +12,47 @@ resource "aws_security_group" "iris_adm" {
   "Name" = "${var.hostname_prefix}${var.deployment_name != "1" ? "-${var.deployment_name}" : ""}-iris-admin" })
 }
 
+resource "aws_security_group" "iris_admin_nlb" {
+  count       = var.enterprise_ha ? 1 : 0
+  name_prefix = replace("${var.hostname_prefix}-${var.deployment_name != "1" ? var.deployment_name : var.instance_type}-iris-admin-nlb", ".", "")
+  description = "Iris Admin network load balancer"
+  vpc_id      = data.aws_subnet.subnet.0.vpc_id
+
+  tags = merge(local.merged_tags, {
+    "Name" = "${var.hostname_prefix}${var.deployment_name != "1" ? "-${var.deployment_name}" : ""}-iris-admin-nlb"
+  })
+}
+
+resource "aws_vpc_security_group_ingress_rule" "nlb_https" {
+  for_each          = var.enterprise_ha ? toset(var.api_console_access_cidr) : toset([])
+  security_group_id = aws_security_group.iris_admin_nlb[0].id
+  description       = "Allow Admin console clients"
+  from_port         = var.https_console_port
+  to_port           = var.https_console_port
+  ip_protocol       = "tcp"
+  cidr_ipv4         = each.value
+}
+
+resource "aws_vpc_security_group_egress_rule" "nlb_to_admin" {
+  count                        = var.enterprise_ha ? 1 : 0
+  security_group_id            = aws_security_group.iris_admin_nlb[0].id
+  description                  = "Allow traffic and health checks to Admin instances"
+  from_port                    = var.https_console_port
+  to_port                      = var.https_console_port
+  ip_protocol                  = "tcp"
+  referenced_security_group_id = aws_security_group.iris_adm.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "admin_from_nlb" {
+  count                        = var.enterprise_ha ? 1 : 0
+  security_group_id            = aws_security_group.iris_adm.id
+  description                  = "Allow Admin load balancer traffic"
+  from_port                    = var.https_console_port
+  to_port                      = var.https_console_port
+  ip_protocol                  = "tcp"
+  referenced_security_group_id = aws_security_group.iris_admin_nlb[0].id
+}
+
 locals {
   nlb_private_cidr_blocks = var.enterprise_ha ? formatlist("%s/32", data.aws_network_interface.nlb_eni_details[*].private_ip) : []
 }

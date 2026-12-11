@@ -5,9 +5,7 @@ terraform {
 
 locals {
   # Empty means Iris Admin installs PostgreSQL locally.
-  dbserver = var.enterprise_ha ? var.db_endpoint : ""
-
-  legacy_db_identifier = "${var.hostname_prefix}${var.deployment_name != "1" ? "-${var.deployment_name}" : ""}"
+  dbserver = var.enterprise_ha ? data.aws_db_instance.existing[0].address : ""
 }
 
 output "endpoint" {
@@ -15,23 +13,30 @@ output "endpoint" {
   description = "Database hostname used by Iris Admin, or empty when PostgreSQL is installed locally."
 }
 
-# Upgrade guard: finds a database created by an older version of this module.
-data "aws_db_instances" "legacy" {
-  count = var.enterprise_ha && var.db_endpoint == "" ? 1 : 0
-
-  filter {
-    name   = "db-instance-id"
-    values = [local.legacy_db_identifier]
-  }
+data "aws_secretsmanager_secret_version" "application" {
+  count     = var.enterprise_ha ? 1 : 0
+  secret_id = var.ia_secret_arn
 }
 
 data "aws_db_instance" "existing" {
-  count                  = local.dbserver != "" ? 1 : 0
-  db_instance_identifier = split(".", var.db_endpoint)[0]
+  count                  = var.enterprise_ha ? 1 : 0
+  db_instance_identifier = split(".", try(jsondecode(data.aws_secretsmanager_secret_version.application[0].secret_string).admin_server, ""))[0]
+
+  lifecycle {
+    precondition {
+      condition     = can(regex("(?i)^[^.]+\\.[^.]+\\.[^.]+\\.rds\\.amazonaws\\.com(\\.cn)?$", try(jsondecode(data.aws_secretsmanager_secret_version.application[0].secret_string).admin_server, "")))
+      error_message = "For enterprise HA, the application secret's admin_server must be an RDS instance hostname without a port."
+    }
+
+    postcondition {
+      condition     = lower(self.address) == lower(jsondecode(data.aws_secretsmanager_secret_version.application[0].secret_string).admin_server)
+      error_message = "The application secret's admin_server must match the endpoint of the RDS instance in the configured AWS account and region."
+    }
+  }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "rds_from_admin" {
-  count                        = local.dbserver != "" ? 1 : 0
+  count                        = var.enterprise_ha ? 1 : 0
   security_group_id            = tolist(data.aws_db_instance.existing[0].vpc_security_groups)[0]
   description                  = "Allow Postgresql from Iris Admin instances"
   from_port                    = 5432
@@ -71,7 +76,7 @@ removed {
 
 variable "db_endpoint" {
   type        = string
-  description = "(Required when enterprise_ha = true) Hostname of an RDS PostgreSQL instance, without the port, for example the address output of the rds module."
+  description = "DEPRECATED and ignored. The RDS endpoint is read from admin_server in the application secret."
   default     = ""
 }
 

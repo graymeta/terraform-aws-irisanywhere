@@ -8,6 +8,7 @@ resource "aws_lb" "irisadmin" {
   load_balancer_type               = "network"
   internal                         = var.enterprise_ha_lb_public ? false : true
   name                             = local.admin_lb_name
+  security_groups                  = [aws_security_group.iris_admin_nlb[0].id]
   subnets                          = var.subnet_id
   enable_cross_zone_load_balancing = true
 

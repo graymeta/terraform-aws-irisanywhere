@@ -12,6 +12,8 @@ Note: IAM resources are account-scoped, not regional. If you reuse the same role
 * Access to the GrayMeta Iris Anywhere AMIs. Contact support@graymeta.com.
 * ACM certificates when using the ALB path.
 * If the Iris Admin server is deployed in a different AWS region than the Iris Anywhere application tier, complete inter-region network connectivity before deployment. This includes a VPC peering connection between the regions and the required route table entries on both sides so the application tier can reach Iris Admin.
+* When the application secret's `admin_server` is an RDS instance hostname, the module automatically creates a TCP 5432 ingress rule on the lexicographically first attached RDS security group for the ASG security group. The hostname must be the instance endpoint in the same AWS account and region, without a port. The Terraform identity needs RDS describe and EC2 security-group rule permissions, and the ASG and database need network connectivity that supports security-group references. The rule is removed when the endpoint changes to a non-RDS hostname or the module is destroyed.
+* The application secret and its `admin_server` value must be available during Terraform planning. If the secret is created in the same configuration, apply it first before planning this module.
 
 ## ALB Example
 

@@ -8,7 +8,7 @@ data "aws_subnet" "subnetinfo" {
 
 locals {
   identifier = "${var.hostname_prefix}${var.deployment_name != "1" ? "-${var.deployment_name}" : ""}"
-  name_tag   = "IrisAdmin${var.deployment_name != "1" ? "-${var.deployment_name}" : ""}"
+  name_tag   = "IrisAdmin-RDS-${var.hostname_prefix}${var.deployment_name != "1" ? "-${var.deployment_name}" : ""}"
 }
 
 resource "aws_db_instance" "this" {
@@ -56,18 +56,19 @@ resource "aws_db_subnet_group" "this" {
 }
 
 resource "aws_security_group" "this" {
+  name        = "${local.identifier}-sg"
   description = "Access to RDS Database"
   vpc_id      = data.aws_subnet.subnetinfo.vpc_id
 
   tags = merge(var.additional_tags, { Name = local.name_tag })
 }
 
-resource "aws_vpc_security_group_ingress_rule" "postgresql" {
-  for_each          = toset(var.allowed_cidr_blocks)
-  security_group_id = aws_security_group.this.id
-  description       = "Allow PostgreSQL"
-  from_port         = 5432
-  to_port           = 5432
-  ip_protocol       = "tcp"
-  cidr_ipv4         = each.value
-}
+# resource "aws_vpc_security_group_ingress_rule" "postgresql" {
+#   for_each          = toset(var.allowed_cidr_blocks)
+#   security_group_id = aws_security_group.this.id
+#   description       = "Allow PostgreSQL"
+#   from_port         = 5432
+#   to_port           = 5432
+#   ip_protocol       = "tcp"
+#   cidr_ipv4         = each.value
+# }

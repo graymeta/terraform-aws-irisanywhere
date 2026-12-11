@@ -1,6 +1,6 @@
 # Deploying GrayMeta Iris Admin with Terraform
 
-This module deploys GrayMeta Iris Admin into AWS. It supports a standalone deployment and an enterprise HA deployment that adds a load balancer. By default Iris Admin installs PostgreSQL locally on the instance. This module no longer creates or manages the RDS database. To use RDS with enterprise HA, manage the database with the [rds module](../rds/variables.tf) in its own Terraform state, and pass its hostname as `db_endpoint`. Destroying Iris Admin does not destroy that database; the Admin-managed PostgreSQL access rule is removed.
+This module deploys GrayMeta Iris Admin into AWS. It supports a standalone deployment and an enterprise HA deployment that adds a load balancer. By default Iris Admin installs PostgreSQL locally on the instance. This module no longer creates or manages the RDS database. To use RDS with enterprise HA, manage the database with the [rds module](../rds/variables.tf) in its own Terraform state and set `admin_server` in the Admin application secret to the RDS hostname. Destroying Iris Admin does not destroy that database; the Admin-managed PostgreSQL access rule is removed.
 
 Note: IAM resources are account-scoped, not regional. If you reuse the same role or policy names across regional deployments, manage them from one Terraform state or use region-specific names so one region does not delete resources another region still needs.
 
@@ -13,6 +13,8 @@ Note: IAM resources are account-scoped, not regional. If you reuse the same role
 * Access to the GrayMeta Iris Admin AMIs. Contact support@graymeta.com.
 * ACM certificates when using HA and TLS termination on the load balancer.
 * The Admin AMI must include a running Amazon SSM Agent and have network access to SSM and the public installer URL.
+* Admin instances do not need public IPs. Provide outbound access to SSM, Secrets Manager, and the installer in S3, for example through a NAT gateway. Access RDP over a private network or use Session Manager.
+* For HA, the application secret must exist during planning and contain the RDS instance hostname in `admin_server`, without a port. Terraform reads the full secret into its state; protect the state and plan files accordingly.
 
 ## Standalone Example
 
@@ -30,10 +32,9 @@ module "irisadmin" {
   subnet_id               = ["subnet-foo1"]
   key_name                = "my-key"
   ia_secret_arn           = "arn:aws:secretsmanager:us-west-2:123456789012:secret:iris-admin"
-  associate_public_ip     = true
   rdp_access_cidr         = ["cidr1/32", "cidr2/32"]
   api_console_access_cidr = ["ia-subnet-1/24", "ia-subnet-2/24", "mycidr1/32"]
-  iris_admin_ver          = "9.7.7.208"
+  iris_admin_ver          = "9.7.8.210"
 }
 ```
 
@@ -59,13 +60,11 @@ module "irisadmin_ha" {
   instance_type           = "t3.medium"
   subnet_id               = ["subnet-foo1", "subnet-foo2"]
   key_name                = "my-key"
-  associate_public_ip     = true
   ia_secret_arn           = "arn:aws:secretsmanager:us-west-2:123456789012:secret:iris-admin"
   ami                     = "ami-0123456789abcdef0"
   iris_admin_ver          = "9.7.7.208"
 
   enterprise_ha           = true
-  db_endpoint             = "iris-postgres.abc123.us-west-2.rds.amazonaws.com"
   enterprise_ha_lb_public = true
   instance_count          = 2
   https_console_port      = 8021
@@ -82,9 +81,11 @@ output "nlb_record_name" {
 }
 ```
 
-Replace the example CIDRs and resource identifiers with your deployment values. Use an Iris Admin-compatible Windows AMI available in the target region and the endpoint of your separately deployed RDS database.
+Replace the example CIDRs and resource identifiers with your deployment values. Use an Iris Admin-compatible Windows AMI and put the hostname of your separately deployed RDS instance in the application's `admin_server` secret field. The instance must be in the configured AWS account and region. This example uses an internet-facing NLB, so its subnets must be public even though the Admin instances do not receive public IPs.
 
 The NLB and target group are named using `hostname_prefix`, with `-deployment_name` appended when `deployment_name` is not `"1"`. Names are truncated to 32 characters; ensure the resulting names are unique in the account and region when old and new HA deployments coexist. Upgrading an existing HA deployment from the previous `iadm` naming scheme can replace its NLB and target group and change its endpoint; review the Terraform plan and DNS cutover before applying.
+
+The HA NLB has a separate security group allowing `https_console_port` (default 8021) from `api_console_access_cidr`. Its outbound access is limited to the Admin instances on that port. Adding a security group to an existing NLB created without one requires replacing the NLB; plan for downtime and an endpoint change, and review the Terraform plan before applying.
 
 ## Minimum Root Module
 
@@ -111,7 +112,7 @@ Required only for specific deployment modes:
 
 * `enterprise_ha = true` when you want the HA topology.
 * At least two subnet IDs when `enterprise_ha = true`.
-* `db_endpoint` when `enterprise_ha = true` and the database is on RDS.
+* An RDS hostname in the application secret's `admin_server` field when `enterprise_ha = true`.
 * `enterprise_ha_lb_public` only when you need a public HA load balancer.
 
 ## Inputs
@@ -119,7 +120,7 @@ Required only for specific deployment modes:
 Core inputs:
 
 * `access_cidr` optional, default `["0.0.0.0/0"]`. Allowed CIDR blocks for Admin access.
-* `api_console_access_cidr` optional, default `["0.0.0.0/0"]`. Allowed CIDR blocks for the API and Admin UI.
+* `api_console_access_cidr` optional, default `["0.0.0.0/0"]`. Allowed CIDR blocks for the API and Admin UI, including the HA load balancer.
 * `rdp_access_cidr` optional, default `["0.0.0.0/0"]`. Allowed CIDR blocks for RDP.
 * `ami` optional, default `""`. Override AMI ID for Iris Admin.
 * `hostname_prefix` required. Name prefix used for deployed resources.
@@ -135,7 +136,7 @@ Core inputs:
 * `ia_secret_arn` required. Secrets Manager ARN containing the Iris Admin application secrets.
 * `iris_admin_ver` required. Iris Admin installer version to download, for example `9.7.5.205`.
 * `instance_protection` optional, default `true`. Enables EC2 instance protection.
-* `associate_public_ip` optional, default `false`. Associates public IPs to the Admin instances. Typically set to `true` only when you need direct public access to standalone Admin instances.
+* `associate_public_ip` optional, default `false` (preferred). Set to `true` only when direct public access to Admin instances is needed.
 * `enterprise_ha` optional, default `false`. Enables the HA topology. When enabled, provide at least two subnet IDs.
 * `install_windows_updates` optional, default `false`. Installs Windows security and critical updates (excluding Defender, SmartScreen, and UAC components) before installing Iris Admin, and restarts the instance afterward if required. Leave `false` for a faster launch.
 * `https_console_port` optional, default `8021`. HTTPS port for the Admin console.
@@ -143,16 +144,15 @@ Core inputs:
 * `disable_rdp` optional, default `false`. Disables RDP access in the security group.
 * `enterprise_ha_lb_public` optional, default `false`. Makes the Admin HA load balancer internet-facing. Applies only when `enterprise_ha = true`.
 
-HA database input:
-
-* `db_endpoint` optional, default `""`. Applies when `enterprise_ha = true`. Hostname of an RDS PostgreSQL instance, without the port (the `address` output of the `rds` module). The module looks up the instance and adds a rule to its security group allowing PostgreSQL from the Iris Admin instances; destroying Iris Admin removes only that rule. Leave empty to install PostgreSQL locally on the Iris Admin instance. As an upgrade safeguard, the plan fails if `db_endpoint` is empty but an RDS instance named like one created by earlier versions of this module (`hostname_prefix`, plus `-deployment_name` when set) exists.
+For enterprise HA, the module reads the RDS hostname from the application secret's `admin_server` field, looks up the instance, and allows PostgreSQL access from the Admin security group. Standalone deployments use local PostgreSQL.
 
 ## Deprecated Database Inputs
 
-The following inputs are retained in `/admin` for backward compatibility. They are optional, default to `null`, and are ignored regardless of the supplied value. Existing module calls can still pass them, but changing them does not create, upgrade, resize, restore, or otherwise configure a database. Remove them from Admin module calls and configure the separate `/rds` module instead.
+The following inputs are retained in `/admin` for backward compatibility and are ignored regardless of the supplied value. They are optional and default to `null`, except `db_endpoint`, which defaults to `""`. Existing module calls can still pass them, but changing them does not create, upgrade, resize, restore, or otherwise configure a database. Remove them from Admin module calls and configure the separate `/rds` module instead.
 
 | Deprecated Admin input | Type | Replacement in the RDS module |
 | --- | --- | --- |
+| `db_endpoint` | `string` | Set `admin_server` in the application secret to the RDS `address` output. |
 | `create_rds` | `bool` | No replacement flag. Declare a separate RDS module to manage a database. |
 | `apply_immediately` | `bool` | `apply_immediately` |
 | `allocated_storage` | `number` | `allocated_storage` |
@@ -167,7 +167,7 @@ The following inputs are retained in `/admin` for backward compatibility. They a
 
 For example, set `db_version` on the RDS module to manage the PostgreSQL engine version, not on the Admin module. The RDS module requires an explicit `db_version`; when restoring a snapshot, select a version compatible with the snapshot and AWS restore requirements.
 
-`db_endpoint` is not deprecated. It remains the connection input for enterprise HA and should be set to the RDS module's `address` output (without a port). Database settings are not automatically transferred from the Admin module to the RDS module.
+`db_endpoint` is ignored even when supplied. Confirm the secret points to the intended RDS instance before upgrading, because it now determines the database used by Admin. Database settings are not automatically transferred from the Admin module to the RDS module.
 
 ## Outputs
 
@@ -177,7 +177,7 @@ For example, set `db_version` on the RDS module to manage the PostgreSQL engine 
 * `alb_dns_name` Load balancer DNS name list when HA is enabled.
 * `alb_dns_name_none` Joined load balancer DNS name when HA is enabled.
 * `nlb_record_name` Private NLB DNS record name, or empty when HA or private hosted zone creation is disabled.
-* `endpoint` Database hostname used by Iris Admin (the value of `db_endpoint`), or empty when PostgreSQL is installed locally.
+* `endpoint` Database hostname used by Iris Admin (from the application secret), or empty when PostgreSQL is installed locally.
 
 ## Upgrading an HA Deployment That Created Its Own Database
 
@@ -196,7 +196,7 @@ Earlier versions of this module created the RDS database. The recommended migrat
 
 2. In your Terraform editor, create a new `rds` folder with a `main.tf` file containing the RDS deployment code. Use the snapshot from Step 1 as `snapshot_identifier`. To avoid a conflict with the existing database identifier, use a unique `hostname_prefix` and/or `deployment_name`. See the [RDS README](../rds/README.md) for example code and restore requirements. Keep this root module in its own Terraform state. Wait until the snapshot status is `available`, then run `terraform init`, `terraform plan`, and `terraform apply` from this folder. Confirm the new RDS database is available and record its endpoint before continuing.
 
-3. After the RDS deployment succeeds, create a new `admin` folder with its own `main.tf` and separate Terraform state. Use the [Enterprise HA example](#enterprise-ha-example) and the latest released GrayMeta `/admin` module version. Set `db_endpoint` to the new RDS hostname and use the appropriate application secret. Inputs have changed in the latest version, so run `terraform init` and `terraform plan` before `terraform apply`. Confirm the plan creates the new Admin infrastructure without modifying the old deployment.
+3. After the RDS deployment succeeds, create a new `admin` folder with its own `main.tf` and separate Terraform state. Use the [Enterprise HA example](#enterprise-ha-example) and the latest released GrayMeta `/admin` module version. Set `admin_server` in the new Admin deployment's application secret to the new RDS hostname. If the existing Iris Anywhere deployment uses a shared secret, use a separate secret for the new Admin deployment until cutover. Run `terraform init` and `terraform plan` before `terraform apply`. Confirm the plan creates the new Admin infrastructure without modifying the old deployment.
 
 4. Configure the newly launched Iris Admin server. If applicable, update Route 53 DNS to point to the new Admin server or load balancer. Contact GrayMeta for a new license and concurrent key, if required. Iris Admin serves API requests from Iris Anywhere, so update the Iris Anywhere Server Settings > API Server Location URL to the new Admin API location, for example `nlb.{hostname_prefix}-{deployment_name}-iris-admin.internal`. Use the actual hostname, protocol, and port configured for your deployment.
 

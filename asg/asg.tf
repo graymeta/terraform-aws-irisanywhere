@@ -9,6 +9,8 @@ resource "aws_autoscaling_group" "iris" {
   target_group_arns       = var.haproxy == true ? null : aws_lb_target_group.port443[*].id
   default_instance_warmup = 600
 
+  depends_on = [aws_vpc_security_group_ingress_rule.rds_from_asg]
+
 
   dynamic "warm_pool" {
     for_each = var.asg_warm_pool_max > 0 ? [1] : []
