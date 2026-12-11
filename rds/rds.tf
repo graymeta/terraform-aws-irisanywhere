@@ -62,13 +62,3 @@ resource "aws_security_group" "this" {
 
   tags = merge(var.additional_tags, { Name = local.name_tag })
 }
-
-# resource "aws_vpc_security_group_ingress_rule" "postgresql" {
-#   for_each          = toset(var.allowed_cidr_blocks)
-#   security_group_id = aws_security_group.this.id
-#   description       = "Allow PostgreSQL"
-#   from_port         = 5432
-#   to_port           = 5432
-#   ip_protocol       = "tcp"
-#   cidr_ipv4         = each.value
-# }

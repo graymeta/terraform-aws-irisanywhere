@@ -1,6 +1,6 @@
 output "address" {
   value       = aws_db_instance.this.address
-  description = "Database hostname; use as db_endpoint in the admin module."
+  description = "Database hostname; set as admin_server in the application secret."
 }
 
 output "identifier" {

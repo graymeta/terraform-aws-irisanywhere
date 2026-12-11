@@ -25,12 +25,6 @@ variable "additional_tags" {
   default     = {}
 }
 
-variable "allowed_cidr_blocks" {
-  type        = list(string)
-  description = "IPv4 CIDR blocks allowed to connect to PostgreSQL on port 5432. Defaults to open IPv4 access."
-  default     = ["0.0.0.0/0"]
-}
-
 variable "deletion_protection" {
   type        = bool
   description = "(Optional) Prevents the database from being deleted."
